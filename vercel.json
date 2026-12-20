@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "rewrites": [
+    { "source": "/admin", "destination": "/" },
+    { "source": "/admin-login", "destination": "/" },
+    { "source": "/properties", "destination": "/" },
+    { "source": "/properties/:path*", "destination": "/" },
+    { "source": "/cities", "destination": "/" },
+    { "source": "/cities/:path*", "destination": "/" },
+    { "source": "/about", "destination": "/" },
+    { "source": "/contact", "destination": "/" },
+    { "source": "/login", "destination": "/" },
+    { "source": "/register", "destination": "/" },
+    { "source": "/post-property", "destination": "/" },
+    { "source": "/edit-property", "destination": "/" },
+    { "source": "/favorites", "destination": "/" },
+    { "source": "/dashboard", "destination": "/" },
+    { "source": "/owner", "destination": "/" },
+    { "source": "/tenant", "destination": "/" }
+  ]
+}

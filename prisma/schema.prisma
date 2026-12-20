@@ -1,0 +1,173 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String          @id @default(cuid())
+  name            String
+  email           String          @unique
+  password        String
+  phone           String?
+  role            String          @default("tenant")
+  status          String          @default("active") // active | deactivated
+  lastLoginAt     DateTime?
+  loginCount      Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  properties      Property[]
+  favorites       Favorite[]
+  ratings         Rating[]
+  contactQueries  ContactQuery[]
+  propertyViews   PropertyView[]
+  activityEvents  ActivityEvent[]
+  loginEvents     LoginEvent[]
+}
+
+model Property {
+  id              String   @id @default(cuid())
+  title           String
+  ownerName       String
+  phone           String
+  whatsapp        String?
+  email           String
+  city            String
+  area            String
+  address         String
+  rent            Int
+  deposit         Int?
+  propertyType    String
+  bhkType         String?
+  bathrooms       Int      @default(1)
+  furnishing      String   @default("unfurnished")
+  parking         String   @default("none")
+  description     String?
+  availableFrom   String?
+  images          String   @default("[]")
+  status          String   @default("available")
+  listingStatus   String   @default("approved") // pending | approved | rejected
+  rejectionReason String?
+  views           Int      @default(0)
+  ownerId         String
+  owner           User     @relation(fields: [ownerId], references: [id])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  favorites       Favorite[]
+  ratings         Rating[]
+  contactQueries  ContactQuery[]
+  propertyViews   PropertyView[]
+  activityEvents  ActivityEvent[]
+}
+
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, propertyId])
+}
+
+model Rating {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+  stars      Int
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, propertyId])
+}
+
+model UploadedImage {
+  id        String   @id @default(cuid())
+  filename  String
+  mimeType  String
+  size      Int
+  data      Bytes
+  // Association tracking: who uploaded the image and which property
+  // references it (stamped when the property is saved). Nullable because
+  // images are uploaded before their property is created.
+  ownerId   String?
+  propertyId String?
+  createdAt DateTime @default(now())
+}
+
+model ContactQuery {
+  id          String    @id @default(cuid())
+  userId      String?
+  name        String
+  email       String
+  phone       String?
+  subject     String
+  message     String
+  propertyId  String?
+  status      String    @default("new")
+  isRead      Boolean   @default(false)
+  adminNote   String?
+  adminReply  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user        User?     @relation(fields: [userId], references: [id])
+  property    Property? @relation(fields: [propertyId], references: [id])
+}
+
+model PropertyView {
+  id         String   @id @default(cuid())
+  propertyId String
+  userId     String?
+  sessionId  String?
+  createdAt  DateTime @default(now())
+
+  property   Property @relation(fields: [propertyId], references: [id])
+  user       User?    @relation(fields: [userId], references: [id])
+
+  @@index([propertyId])
+  @@index([createdAt])
+}
+
+model LoginEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  role      String
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+  @@index([role])
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model ActivityEvent {
+  id         String    @id @default(cuid())
+  type       String
+  userId     String?
+  propertyId String?
+  metadata   String    @default("{}")
+  createdAt  DateTime  @default(now())
+
+  user       User?     @relation(fields: [userId], references: [id])
+  property   Property? @relation(fields: [propertyId], references: [id])
+
+  @@index([type])
+  @@index([createdAt])
+}
