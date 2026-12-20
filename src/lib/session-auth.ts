@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies, headers } from 'next/headers';
+import { db } from '@/lib/db';
 
 const COOKIE_NAME = 'rc-session';
 const ALGORITHM = 'HS256';
@@ -58,14 +59,30 @@ export async function getSessionUser(): Promise<SessionPayload | null> {
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (token) {
     const payload = await verifySessionToken(token);
-    if (payload) return payload;
+    if (payload) {
+      const user = await db.user.findUnique({
+        where: { id: payload.userId },
+        select: { id: true, email: true, role: true, status: true },
+      });
+      if (user && user.status === 'active') {
+        return { userId: user.id, email: user.email, role: user.role };
+      }
+    }
   }
 
   // Bearer fallback (embedded/iframe contexts, cookie-blocked browsers)
   const headerStore = await headers();
   const authorization = headerStore.get('authorization');
   if (authorization?.startsWith('Bearer ')) {
-    return verifySessionToken(authorization.slice(7).trim());
+    const payload = await verifySessionToken(authorization.slice(7).trim());
+    if (!payload) return null;
+
+    const user = await db.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, email: true, role: true, status: true },
+    });
+    if (!user || user.status !== 'active') return null;
+    return { userId: user.id, email: user.email, role: user.role };
   }
   return null;
 }

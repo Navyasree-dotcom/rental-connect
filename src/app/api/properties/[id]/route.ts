@@ -15,12 +15,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const property = await db.property.findUnique({ where: { id }, include: { owner: true } });
     if (!property) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    // Moderation: rejected listings are only visible to their owner and admins
-    if (property.listingStatus === 'rejected') {
+    // Only approved listings are public. Non-approved listings are visible
+    // only to their owner and administrators.
+    if (property.listingStatus !== 'approved') {
       const acting = await getActingUser();
       const allowed =
         acting?.role === 'admin' ||
-        (!!acting && acting.userId === property.ownerId);
+        (acting?.role === 'owner' && acting.userId === property.ownerId);
       if (!allowed) {
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       }

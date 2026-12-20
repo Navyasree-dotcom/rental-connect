@@ -33,7 +33,16 @@ export async function GET(req: NextRequest) {
     if (bhkType) where.bhkType = bhkType;
     if (furnishing) where.furnishing = furnishing;
     if (status) where.status = status;
-    if (ownerId) where.ownerId = ownerId;
+    if (ownerId) {
+      const acting = await getActingUser();
+      const canViewOwnerListings =
+        acting?.role === 'admin' ||
+        (acting?.role === 'owner' && acting.userId === ownerId);
+      if (!canViewOwnerListings) {
+        return NextResponse.json({ error: 'Not authorized to view these listings' }, { status: 403 });
+      }
+      where.ownerId = ownerId;
+    }
     if (idsParam) {
       const ids = idsParam.split(',').filter(Boolean);
       if (ids.length > 0) where.id = { in: ids };
@@ -47,11 +56,10 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    // Listing moderation: hide rejected listings from public browsing.
-    // Owners fetching their own listings (ownerId param) still see everything so
-    // they can review moderated properties in their dashboard.
+    // Only approved listings are visible publicly. An authenticated owner or
+    // administrator using ownerId above may review moderated listings.
     if (!ownerId) {
-      where.listingStatus = { not: 'rejected' };
+      where.listingStatus = 'approved';
     }
 
     const query: any = { where, orderBy: { createdAt: 'desc' } };

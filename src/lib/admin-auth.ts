@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies, headers } from 'next/headers';
+import { db } from '@/lib/db';
 
 const COOKIE_NAME = 'rc-admin-session';
 const ALGORITHM = 'HS256';
@@ -55,13 +56,29 @@ export async function getAdminSession(): Promise<AdminPayload | null> {
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (token) {
     const payload = await verifyAdminToken(token);
-    if (payload) return payload;
+    if (payload) {
+      const user = await db.user.findUnique({
+        where: { id: payload.userId },
+        select: { id: true, email: true, role: true, status: true },
+      });
+      if (user && user.status === 'active' && user.role === 'admin') {
+        return { userId: user.id, email: user.email, role: user.role };
+      }
+    }
   }
 
   const headerStore = await headers();
   const authorization = headerStore.get('authorization');
   if (authorization?.startsWith('Bearer ')) {
-    return verifyAdminToken(authorization.slice(7).trim());
+    const payload = await verifyAdminToken(authorization.slice(7).trim());
+    if (!payload) return null;
+
+    const user = await db.user.findUnique({
+      where: { id: payload.userId },
+      select: { id: true, email: true, role: true, status: true },
+    });
+    if (!user || user.status !== 'active' || user.role !== 'admin') return null;
+    return { userId: user.id, email: user.email, role: user.role };
   }
   return null;
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { getActingUser } from '@/lib/session-auth';
 
 // GET /api/ratings?propertyId=xxx
 export async function GET(req: NextRequest) {
@@ -37,22 +38,29 @@ export async function GET(req: NextRequest) {
 // POST /api/ratings
 export async function POST(req: NextRequest) {
   try {
+    const acting = await getActingUser();
+    if (!acting) {
+      return NextResponse.json({ error: 'Please log in to rate properties.' }, { status: 401 });
+    }
+    if (acting.role !== 'tenant') {
+      return NextResponse.json({ error: 'Only tenant accounts can rate properties.' }, { status: 403 });
+    }
+
     const body = await req.json();
-    const { userId, propertyId, stars, comment } = body;
+    const { propertyId, stars, comment } = body;
+    const userId = acting.userId;
 
-    if (!userId || !propertyId || !stars) {
-      return NextResponse.json({ error: 'userId, propertyId, and stars are required.' }, { status: 400 });
+    if (typeof propertyId !== 'string' || !propertyId.trim()) {
+      return NextResponse.json({ error: 'propertyId is required.' }, { status: 400 });
     }
-    if (stars < 1 || stars > 5) {
-      return NextResponse.json({ error: 'Rating must be between 1 and 5 stars.' }, { status: 400 });
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+      return NextResponse.json({ error: 'Rating must be an integer from 1 to 5 stars.' }, { status: 400 });
     }
-
-    // Verify user exists
-    const user = await db.user.findUnique({ where: { id: userId } });
-    if (!user) {
-      return NextResponse.json({ error: 'User not found. Please log in again.' }, { status: 400 });
+    if (comment !== undefined && comment !== null && (typeof comment !== 'string' || comment.length > 2000)) {
+      return NextResponse.json({ error: 'Comment must be 2000 characters or fewer.' }, { status: 400 });
     }
 
+    // The rated user is always derived from the verified session.
     // Only tenants can rate (not the owner of the property)
     const property = await db.property.findUnique({ where: { id: propertyId } });
     if (!property) {
