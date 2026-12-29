@@ -7,4 +7,9 @@ node_modules/
 *.log
 *.db
 *.db-journal
+db/
 .DS_Store
+next-env.d.ts
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+.vercel

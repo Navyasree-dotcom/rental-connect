@@ -360,7 +360,6 @@ export function PropertyImageUploader({
                 idx === 0 ? 'border-primary ring-1 ring-primary' : 'border-border'
               )}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={img.url}
                 alt={img.name || `Property image ${idx + 1}`}

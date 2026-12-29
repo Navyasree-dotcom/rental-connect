@@ -1,0 +1,14 @@
+# Keep local-only artifacts out of deployments.
+# Environment variables are supplied by Vercel project settings, never files.
+.next
+node_modules
+.vercel
+.git
+.env
+.env.*
+db
+*.db
+*.db-journal
+*.log
+*.tsbuildinfo
+next-env.d.ts

@@ -3,17 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "description": "Rental Connect — India's no-broker rental platform (Next.js + Prisma + SQLite/Turso)",
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "next dev -p 3000",
-    "dev:plain": "next dev -p 3000",
     "build": "next build",
-    "start": "next start -p 3000",
+    "start": "next start",
     "lint": "eslint .",
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
+    "db:setup": "node scripts/setup-db.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:reset": "prisma migrate reset"
+    "db:reset": "prisma migrate reset",
+    "create-admin": "node scripts/create-admin.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
