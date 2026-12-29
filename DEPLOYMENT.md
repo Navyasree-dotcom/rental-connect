@@ -1,248 +1,151 @@
 # Rental Connect — Deployment & Maintenance Guide
 
-Complete guide for running the project locally in VS Code, uploading to GitHub,
-and deploying to Vercel.
+How to run the project locally, deploy it to Vercel, and keep the production
+database in sync with the schema.
 
 ---
 
 ## 1. Project Overview
 
-| Layer     | Technology                                        |
-| --------- | ------------------------------------------------- |
+| Layer     | Technology |
+| --------- | ---------- |
 | Frontend  | Next.js 16 (App Router), React 19, Tailwind CSS 4, shadcn/ui, Framer Motion, Zustand |
-| Backend   | Next.js API Route Handlers (Node.js runtime)      |
-| Database  | SQLite technology via libSQL driver adapter — local file in development, Turso (hosted SQLite) in production |
-| Auth      | bcryptjs password hashing + httpOnly JWT session cookies (jose) |
-| Uploads   | Stored in the database, served via `/api/images/[id]` |
-
-> The backend is **not** a separate Express server — every API lives in
-> `src/app/api/**/route.ts`, which is the architecture Vercel natively runs.
-> The old Vite + Express copy of the app has been moved to `legacy/`
-> (excluded from git and deployment).
+| Backend   | Next.js API Route Handlers (Node.js runtime) — every API lives in `src/app/api/**/route.ts` |
+| Database  | Prisma + libSQL driver adapter: a SQLite file locally (`file:./db/custom.db`), a hosted Turso database in production (`libsql://...`) |
+| Auth      | bcryptjs password hashing + httpOnly JWT session cookies (jose). Separate tenant, owner and admin portals |
+| Uploads   | Property images (JPG/PNG/WEBP, max 4 MB) are validated by magic bytes and stored in the `UploadedImage` table, served from `/api/images/[id]` |
 
 ---
 
-## 2. Run Locally in VS Code
+## 2. Run Locally
 
 ```bash
-# 1. Install dependencies (Node.js 18+ or 20+ recommended)
-npm install            # or: bun install
-
-# 2. Create your environment file
-cp .env.example .env   # then edit values if needed
-
-# 3. Create/update the database schema
-npm run db:push
-
-# 4. Start the development server
-npm run dev            # http://localhost:3000
+npm install
+cp .env.example .env      # DATABASE_URL=file:./db/custom.db, ADMIN_JWT_SECRET=...
+npm run db:setup          # creates the tables from prisma/schema.sql
+ADMIN_EMAIL="admin@rentalconnect.com" ADMIN_PASSWORD="YourStrongPass1" ADMIN_NAME="Site Admin" \
+  npm run create-admin    # creates (or resets) the administrator account
+npm run dev               # http://localhost:3000
 ```
 
-Other useful commands:
+Useful commands:
 
 ```bash
-npm run build          # production build (type errors fail the build)
-npm start              # serve the production build locally
-npm run lint           # ESLint
+npm run build             # production build (type errors fail the build)
+npm start                 # serve the production build locally
+npm run lint              # ESLint
 ```
 
-Default admin login: `admin@rentalconnect.com` / `admin123`
-(seeded in your database — **change this default password**, see below).
+> There is no pre-seeded default password in the repository. The only way an
+> admin account is created is `npm run create-admin` (or an existing admin
+> promoting a user from the Admin Panel). Passwords are validated (min 8 chars,
+> letter + number) and stored as bcrypt hashes (cost 12).
 
-**Securely set / reset the admin password** with the bootstrap script (password
-is validated, bcrypt-hashed with cost 12, and never printed or stored in
-plaintext — it comes only from environment variables):
+### Changing the admin password
 
-```bash
-ADMIN_EMAIL="you@yourdomain.com" ADMIN_PASSWORD="YourStrongPass1" ADMIN_NAME="Site Admin" npm run create-admin
-```
-
-- If the email is new, an `admin` account is created.
-- If the email belongs to an existing admin, its password is reset.
-- If the email belongs to a tenant/owner account, the script REFUSES (safety).
-- The keys may also be placed in `.env` (`ADMIN_EMAIL`, `ADMIN_PASSWORD`,
-  `ADMIN_NAME`) instead of the command line; remove them after use.
-
-> After upgrading, every existing user must **log in again** (sessions are now
-> server-side httpOnly cookies instead of client-only state).
+Re-run the bootstrap script with the same `ADMIN_EMAIL` and a new
+`ADMIN_PASSWORD`. If the email belongs to a tenant/owner account the script
+refuses to modify it.
 
 ---
 
 ## 3. Environment Variables
 
-| Variable              | Required  | Purpose                                                        |
-| --------------------- | --------- | -------------------------------------------------------------- |
-| `DATABASE_URL`        | Yes       | `file:./db/custom.db` locally, `libsql://...` for Turso         |
-| `DATABASE_AUTH_TOKEN` | Turso only | Auth token from `turso db tokens create` (empty locally)       |
-| `ADMIN_JWT_SECRET`    | Production | Min 32-char random string used to sign session JWTs. Generate: `openssl rand -base64 48`. The app **refuses to log anyone in** in production without it. |
+| Variable | Required | Purpose |
+| -------- | -------- | ------- |
+| `DATABASE_URL` | Yes | `file:./db/custom.db` locally, `libsql://<db>-<org>.turso.io` in production |
+| `DATABASE_AUTH_TOKEN` | Hosted DB only | Token from `turso db tokens create <db>` (not needed for a local file) |
+| `ADMIN_JWT_SECRET` | Production (min 32 chars) | Signs session JWTs. Generate with `openssl rand -base64 48`. In production the app refuses to issue or verify sessions without it |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Only for `npm run create-admin` | One-time administrator bootstrap; not read by the running app |
 
-Never commit `.env`. `.gitignore` already excludes it, the database file
-(`db/`, `*.db`), logs, and the sandbox-only directories.
-
----
-
-## 4. Upload to GitHub
-
-```bash
-cd rental-connect          # your project folder
-
-# If not already a git repository:
-git init
-git branch -M main
-
-# Review what will be committed — .env, db/, node_modules, legacy/, scripts/
-# are all ignored automatically:
-git add .
-git status
-
-git commit -m "Rental Connect: full-stack app with admin dashboard"
-```
-
-Then create an empty repository on GitHub (github.com → New repository →
-**do not** add a README/license) and push:
-
-```bash
-git remote add origin https://github.com/<your-username>/rental-connect.git
-git push -u origin main
-```
-
-Later updates:
-
-```bash
-git add .
-git commit -m "Describe your change"
-git push
-```
+`.env`, `.env.*` (except `.env.example`), `db/`, `*.db`, `node_modules` and
+`.next` are git-ignored. Never commit secrets or a local database file.
 
 ---
 
-## 5. Deploy to Vercel (step by step)
+## 4. Production Database (Turso / libSQL)
 
-### Step 1 — Create the production database (Turso, free tier)
+Vercel's filesystem is ephemeral, so production uses a hosted Turso database —
+the same SQLite schema and Prisma models, no code changes.
 
 ```bash
-# Install the Turso CLI (once): https://docs.turso.tech/cli/introduction
-curl -sSfL https://get.turso-cli.com | sh
-
-turso auth signup          # create a free account
+# One-time: create the database (https://docs.turso.tech/cli)
+turso auth signup
 turso db create rental-connect
-turso db show rental-connect --url      # → DATABASE_URL  (libsql://…)
-turso db tokens create rental-connect   # → DATABASE_AUTH_TOKEN
+turso db show rental-connect --url       # -> DATABASE_URL  (libsql://...)
+turso db tokens create rental-connect    # -> DATABASE_AUTH_TOKEN
 ```
 
-Create the tables in it (schema is identical to the local SQLite file):
+Then create the tables and the admin account. Both scripts read the same env
+vars and work against any `DATABASE_URL`:
 
 ```bash
-# Generate the SQL schema from the Prisma schema file:
-npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > schema.sql
-
-# Apply it to Turso (choose one):
-turso db shell rental-connect < schema.sql
-# …or paste schema.sql into the Turso web console (Database → Console)
+DATABASE_URL="libsql://..." DATABASE_AUTH_TOKEN="..." npm run db:setup
+DATABASE_URL="libsql://..." DATABASE_AUTH_TOKEN="..." \
+  ADMIN_EMAIL="you@yourdomain.com" ADMIN_PASSWORD="YourStrongPass1" ADMIN_NAME="Site Admin" \
+  npm run create-admin
 ```
 
-Seed the admin account (once) — from the Turso web console, run:
-
-```sql
-INSERT INTO "User" (id, name, email, password, role, createdAt, updatedAt)
-VALUES (
-  'admin-main-0001',
-  'Admin User',
-  'admin@rentalconnect.com',
-  '$2a$12$REPLACE_WITH_REAL_BCRYPT_HASH',
-  'admin',
-  CURRENT_TIMESTAMP,
-  CURRENT_TIMESTAMP
-);
-```
-
-Easiest way to get a real bcrypt hash for `admin123`: log in once locally on a
-copy of the DB, or run:
+`db:setup` applies the exact SQL Prisma generates for `prisma/schema.prisma`
+(checked in as `prisma/schema.sql`). It is idempotent: if the `User` table
+already exists it does nothing. If you change the Prisma schema, regenerate it
+with:
 
 ```bash
-node -e "console.log(require('bcryptjs').hashSync('admin123', 12))"
+npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > prisma/schema.sql
 ```
-
-### Step 2 — Import the repo into Vercel
-
-1. Go to vercel.com → **Add New → Project** → select your GitHub repo.
-2. Framework preset is detected automatically (**Next.js**) — leave build
-   settings untouched (`npm run build`).
-3. Open **Environment Variables** and add for *all environments*:
-
-   | Name                  | Value                                  |
-   | --------------------- | -------------------------------------- |
-   | `DATABASE_URL`        | `libsql://rental-connect-….turso.io`   |
-   | `DATABASE_AUTH_TOKEN` | the token from Step 1                  |
-   | `ADMIN_JWT_SECRET`    | long random string (min 32 chars)      |
-
-4. Click **Deploy**. First build takes ~2-3 minutes.
-
-### Step 3 — Verify after deployment
-
-- Open the deployment URL → homepage renders.
-- Log in as admin → Admin Panel loads with live statistics.
-- Submit the Contact form → the message appears under **Contact Queries**
-  (Unread) in the dashboard.
-- Open a property page → view counts increase under **Property Views**.
-
-### Notes
-
-- `vercel.json` ships SPA rewrites so deep links like `/admin`, `/properties`,
-  `/contact` never 404 on refresh — they all serve the single-page app.
-- Image uploads are stored **in the database**, so they persist on Vercel with
-  no external storage service. Files up to 4 MB, JPG/PNG/WebP/GIF/AVIF.
-- If you later prefer Vercel Postgres/Neon instead of Turso, change the
-  Prisma datasource provider to `postgresql`, run `npm run db:push` against the
-  new URL, and remove the driver adapter from `src/lib/db.ts`.
 
 ---
 
-## 6. What Was Fixed in This Update (summary)
+## 5. Deploy to Vercel
 
-**Bugs fixed**
+1. Import the GitHub repository in Vercel (Framework preset: **Next.js**).
+   `vercel.json` already pins `framework: nextjs`, `npm install` and
+   `npm run build`; no other build settings are needed.
+   `postinstall` runs `prisma generate` automatically.
+2. Add these Environment Variables for **all** environments:
+   - `DATABASE_URL`
+   - `DATABASE_AUTH_TOKEN`
+   - `ADMIN_JWT_SECRET`
+3. Deploy. First build takes ~2–3 minutes.
+4. Verify on the deployment URL:
+   - Homepage renders; property listing, search and filters work.
+   - Tenant / owner registration and login work; each role is rejected from
+     the other portals.
+   - Admin login opens the Admin Panel with live statistics.
+   - An owner can post a property and upload images; the image loads from
+     `/api/images/[id]`.
+   - The contact form message appears under Admin → Contact Queries.
 
-1. Property edit/delete APIs had **no authentication** — anyone could modify or
-   delete any listing. Now requires admin session or the property's owner.
-2. Deleting a property with recorded views failed (foreign-key restriction) —
-   views are now cleaned up in the same transaction path.
-3. Registration accepted a client-supplied `role` — schema now whitelists
-   `tenant`/`owner` only (no self-promotion to admin).
-4. `POST /api/properties` trusted the client's `ownerId` — now derived from the
-   signed session cookie.
-5. Image upload called `/api/upload` which **did not exist** — endpoint
-   implemented with database-backed storage + `/api/images/[id]` serving route.
-6. Empty `src/app/api/route.ts` broke the production build — removed.
-7. Syntax error (`const essages, total]`) in the legacy contact-messages route
-   broke the production build — duplicate route set removed.
-8. Contact submissions were double-written to two models (ContactQuery +
-   legacy ContactMessage) — consolidated into ContactQuery with a migration of
-   the old rows.
-9. Property detail response leaked the owner's bcrypt hash — now stripped.
-10. Registration/contact validation used `zodError.errors` (zod v3 API) which
-    crashes on zod v4 — switched to `.issues`.
-11. `cn()` utility rejected object arguments (incompatible with shadcn
-    components) — replaced with the standard clsx + tailwind-merge pattern.
-12. Production sessions threw when `ADMIN_JWT_SECRET` was missing — the
-    requirement is now enforced and documented (`.env.example`).
-13. TypeScript build errors fixed across API routes; `ignoreBuildErrors` is now
-    **false** (strict type-checked builds).
+Notes:
 
-**New admin dashboard features**
+- `vercel.json` contains no `localhost` references; all API calls are
+  same-origin relative paths.
+- Client-side routes (`/admin`, `/properties`, `/contact`, …) are rewritten to
+  `/` in `next.config.ts`, so refreshing deep links never 404s.
+- Security headers (`X-Content-Type-Options`, `Referrer-Policy`, HSTS,
+  `Permissions-Policy`) are set in `next.config.ts`.
+- Image uploads are stored in the database, so they persist on Vercel without
+  any extra storage service. Each file is limited to 4 MB, under Vercel's
+  request body limit.
+- The package manager is **npm** (`package-lock.json`). Do not add a pnpm
+  lockfile — Vercel picks the package manager from the lockfile.
 
-- Overview: owners / rental-seekers / rented / unread-message cards,
-  recent user registrations, most-viewed properties — all from the live DB.
-- Contact queries: Read/Unread badges, unread filter, auto mark-read on open,
-  server-side unread counter.
-- Users: role filter, details dialog with activity counts and recent
-  properties, authorized role changes (self-demotion blocked).
-- Session security: every user gets an httpOnly JWT cookie; owner actions
-  (post/edit/delete/upload) are verified server-side.
+---
 
-**Vercel readiness**
+## 6. Security model (what the API enforces)
 
-- `vercel.json` with SPA rewrites, `.env.example`, updated `.gitignore`,
-  npm-compatible `package.json` scripts (`build`, `start`, `postinstall`),
-  regenerated `package-lock.json`, and the libSQL/Turso database adapter.
-- Verified: `npm run build` passes, production server serves all pages/APIs,
-  DB reads and writes work in production mode.
+- Passwords: bcrypt (cost 12); legacy plaintext hashes are upgraded on login.
+- Sessions: httpOnly, signed JWT cookies (`rc-session`, plus `rc-admin-session`
+  for admins), with a Bearer-token fallback for embedded preview contexts.
+- Role checks are done server-side against the database role:
+  - Registration only accepts `tenant` or `owner` (never `admin`).
+  - Login requires the portal (`tenant` / `owner` / `admin`) to match the
+    account's stored role; deactivated accounts cannot log in.
+  - Only owners create/manage their own listings and upload images.
+  - `/api/admin/*` requires an admin session.
+- Property create/update/delete derive the owner from the signed session
+  (never from client-supplied `ownerId`).
+- Uploaded images are validated by magic bytes and only deletable by their
+  uploader/admin and only when no property references them.
+- Login attempts are rate-limited (5 failures / 10 minutes per email+IP).
